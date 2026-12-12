@@ -1,0 +1,6 @@
+Title: Morning in Pokhara
+Date: 12-13 October 2023
+
+We started early at Phewa Lake, watching the mist lift off the water.
+Wrapped lines are joined into one paragraph; a blank line starts a new one.
+- bullet lines stay on their own line

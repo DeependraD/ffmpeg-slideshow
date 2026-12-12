@@ -1,0 +1,8 @@
+# Manual image list example (im_filelist.txt).
+# Cards left out: each photo's card from _cards\ is inserted before it.
+# Name any card here and the list is used exactly as written instead.
+IMG_20231012_081500.jpg
+IMG_20231012_093012.jpg
+IMG_20231012_101544.jpg
+IMG_20231020_180000.jpg
+IMG_20231020_181530.png
