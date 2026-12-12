@@ -4,12 +4,13 @@ rem report.bat - variation report -> WORK_DIR\report.md
 rem   counts, sizes and aspect ratios, how much of the frame each size fills,
 rem   upscaled / EXIF-rotated photos, date sources, date range, photos per day,
 rem   gaps longer than GAP_HOURS (with or without a card), events, check
-rem   results, transition and motion mix, estimated length.
+rem   results, video clips (size, fps, length, sound, HDR), transition and
+rem   motion mix, estimated length.
 rem ===========================================================================
 setlocal EnableDelayedExpansion
 call "%LIB%" :log STEP "==== 6. Variation report ===="
 set "R=%WORK_DIR%\report.md"
-set /a NPH=0, NC=0, LAND=0, PORT=0, SQ=0, UPS=0, ROT=0, SFN=0, SEX=0, SNO=0, NG=0, NSIZES=0
+set /a NV=0, SME=0, NPH=0, NC=0, LAND=0, PORT=0, SQ=0, UPS=0, ROT=0, SFN=0, SEX=0, SNO=0, NG=0, NSIZES=0
 set "MIN=" & set "MAX=" & set "PREVM=" & set "PREVT="
 set /a GAPMIN=GAP_HOURS*60
 set "GAPS=%WORK_DIR%\tmp\gaps.txt"
@@ -18,14 +19,16 @@ type nul >"%GAPS%"
 type nul >"%EVENTS%"
 set "CUR_EV="
 for %%k in (sizes days trans motion) do type nul >"%WORK_DIR%\tmp\k_%%k.txt"
+set "CLIPROWS=%WORK_DIR%\tmp\cliprows.txt"
+type nul >"%CLIPROWS%"
+if exist "%WORK_DIR%\clips.txt" for /f "usebackq tokens=1-6 delims=?" %%a in ("%WORK_DIR%\clips.txt") do (set "CL_D%%a=%%b" & set "CL_A%%a=%%c" & set "CL_H%%a=%%d" & set "CL_F%%a=%%e" & set "CL_R%%a=%%f")
 for /f "usebackq tokens=1-6* delims=?" %%a in ("%WORK_DIR%\items.txt") do call :item "%%a" "%%b" "%%c" "%%d" "%%e" "%%f" "%%g"
 call :close_event
-for /f "usebackq tokens=1-11* delims=?" %%a in ("%WORK_DIR%\timeline.txt") do call :tl "%%f" "%%i"
+for /f "usebackq tokens=1-11* delims=?" %%a in ("%WORK_DIR%\timeline.txt") do call :tl "%%f" "%%i" "%%a" "%%b" "%%c" "%%j" "%%k" "%%l"
 call "%LIB%" :firstline "%WORK_DIR%\timeline_total.txt" TOTAL
 call "%LIB%" :hms %TOTAL% %FPS% LEN
 set /a NSEG=0
-for /f "usebackq" %%x in ("%WORK_DIR%\timeline.txt") do set /a NSEG+=2
-set /a NSEG-=1
+for /f "usebackq tokens=5 delims=?" %%x in ("%WORK_DIR%\timeline.txt") do call :segcount %%x
 
 > "%R%" echo # Slideshow variation report
 >>"%R%" echo(
@@ -35,7 +38,7 @@ set /a NSEG-=1
 >>"%R%" echo(
 >>"%R%" echo ## Summary
 >>"%R%" echo(
->>"%R%" echo - Photos: **%NPH%**, description cards: **%NC%**
+>>"%R%" echo - Photos: **%NPH%**, video clips: **%NV%**, description cards: **%NC%**
 if defined MIN call "%LIB%" :fmt_date %MIN% short A
 if defined MAX call "%LIB%" :fmt_date %MAX% short B
 if defined MIN >>"%R%" echo - Date range: !A! %MIN:~8,2%:%MIN:~10,2% to !B! %MAX:~8,2%:%MAX:~10,2%
@@ -57,7 +60,7 @@ for /f "usebackq tokens=1,2 delims=?" %%a in ("%WORK_DIR%\tmp\u_sizes.txt") do c
 >>"%R%" echo(
 >>"%R%" echo ## Dates
 >>"%R%" echo(
->>"%R%" echo - Date source: file name %SFN%, EXIF %SEX%, none %SNO%
+>>"%R%" echo - Date source: file name %SFN%, EXIF %SEX%, clip metadata %SME%, none %SNO%
 >>"%R%" echo(
 >>"%R%" echo ^| day ^| photos ^|
 >>"%R%" echo ^|---^|---^|
@@ -78,6 +81,15 @@ type "%GAPS%" >>"%R%"
 >>"%R%" echo ^|---^|---^|
 type "%EVENTS%" >>"%R%"
 >>"%R%" echo(
+>>"%R%" echo ## Video clips
+>>"%R%" echo(
+if %NV%==0 >>"%R%" echo _No video clips in the list._
+if %NV% GTR 0 >>"%R%" echo ^| # ^| clip ^| size ^| fps ^| clip length ^| shown ^| sound ^| HDR ^| rotated ^|
+if %NV% GTR 0 >>"%R%" echo ^|---^|---^|---^|---^|---^|---^|---^|---^|---^|
+type "%CLIPROWS%" >>"%R%"
+>>"%R%" echo(
+if %NV% GTR 0 >>"%R%" echo _Clips are letterboxed to %WIDTH%x%HEIGHT% (never cropped) and converted to %FPS% fps. "shown" is after inpoint/outpoint and CLIP_MAX_SECONDS._
+>>"%R%" echo(
 >>"%R%" echo ## Check results
 >>"%R%" echo(
 >>"%R%" echo ^| severity ^| check ^| item ^| message ^|
@@ -96,7 +108,7 @@ for /f "usebackq tokens=1,2 delims=?" %%a in ("%WORK_DIR%\tmp\u_motion.txt") do 
 >>"%R%" echo - Motion:!L!
 >>"%R%" echo - Full plan: `timeline.txt`; per-file facts: `items.txt`
 call "%LIB%" :log INFO "Report: %R%"
-call "%LIB%" :log INFO "%NPH% photos, %NC% cards, %NSIZES% sizes, %NG% long gaps, length %LEN%"
+call "%LIB%" :log INFO "%NPH% photos, %NV% clips, %NC% cards, %NSIZES% sizes, %NG% long gaps, length %LEN%"
 endlocal
 exit /b 0
 
@@ -128,12 +140,15 @@ if "%TY%"=="card" (
   set "PREVT=card"
   exit /b 0
 )
+if "%TY%"=="video" (set /a NV+=1, EVN+=1 & goto it_dates)
 set /a NPH+=1, EVN+=1
 if !w! GTR !h! (set /a LAND+=1) else if !h! GTR !w! (set /a PORT+=1) else (set /a SQ+=1)
 if !w! LSS %WIDTH% if !h! LSS %HEIGHT% set /a UPS+=1
 if !o! GEQ 5 set /a ROT+=1
 >>"%WORK_DIR%\tmp\k_sizes.txt" echo %w%x%h%
+:it_dates
 if "%SRC%"=="filename" set /a SFN+=1
+if "%SRC%"=="meta" set /a SME+=1
 if "%SRC%"=="exif" set /a SEX+=1
 if "%SRC%"=="none" set /a SNO+=1
 if "%DT%"=="-" (set "PREVT=image" & exit /b 0)
@@ -167,8 +182,30 @@ set "CUR_EV="
 exit /b 0
 
 :tl
->>"%WORK_DIR%\tmp\k_motion.txt" echo %~1
+if not "%~1"=="clip" >>"%WORK_DIR%\tmp\k_motion.txt" echo %~1
 if not "%~2"=="-" >>"%WORK_DIR%\tmp\k_trans.txt" echo %~2
+if not "%~4"=="video" exit /b 0
+set "ci=%~3"
+call "%LIB%" :hms %~5 %FPS% SHOWN
+set /a cd=CL_D%ci%
+set /a cs=cd/1000, cdr=cd%%1000
+set /a cds=cdr/100
+set /a cf=CL_F%ci%
+set /a cfi=cf/100, cff=100+cf%%100
+set "snd=yes"
+if "!CL_A%ci%!"=="0" set "snd=**none**"
+if "!CL_A%ci%!"=="1" if "%CLIP_AUDIO%"=="0" set "snd=muted"
+set "hdr=-"
+if "!CL_H%ci%!"=="1" set "hdr=yes"
+set "rot=-"
+if not "!CL_R%ci%!"=="0" set "rot=!CL_R%ci%!"
+>>"%CLIPROWS%" echo ^| %~3 ^| %~nx8 ^| %~6x%~7 ^| !cfi!.!cff:~1! ^| !cs!.!cds! s ^| !SHOWN! ^| !snd! ^| !hdr! ^| !rot! ^|
+exit /b 0
+
+:segcount
+rem a body per item, plus a transition segment unless it is a cut / the last item
+set /a NSEG+=1
+if %1 GTR 0 set /a NSEG+=1
 exit /b 0
 
 :sizerow

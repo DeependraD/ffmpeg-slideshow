@@ -8,6 +8,12 @@ rem
 rem body(i)     : the part of item i shown alone, with its pan/zoom
 rem trans(i-i+1): last T frames of i + first T frames of i+1, mixed by xfade
 rem
+rem Video clips are read straight from the source file (seeked to the segment
+rem start), converted to FPS, shown upright, letterboxed to WIDTHxHEIGHT without
+rem cropping (HDR tone-mapped if needed) and encoded with the same settings, so
+rem every segment is identical in format and the join needs no re-encoding.
+rem A "cut" transition (trans_frames 0) has no trans segment.
+rem
 rem Motion is a function of the item's frame number, so it is continuous across
 rem segment cuts. Segments render in parallel and are cached: a segment is
 rem re-rendered only when its inputs or settings change.
@@ -21,6 +27,8 @@ if exist "%JD%" rmdir /s /q "%JD%"
 mkdir "%JD%"
 call "%LIB%" :sec2frames %FADE_DURATION% %FPS% FADEF
 set /a GOP=FPS*2
+set "TONEMAP="
+if /i "%CLIP_HDR%"=="tonemap" if defined HAS_ZSCALE set "TONEMAP=1"
 
 rem ---- encoder settings shared by every segment (identical = joinable without re-encoding)
 set "ENC=-c:v %VIDEO_CODEC% -preset %PRESET% -crf %CRF% -pix_fmt %PIX_FMT% -r %FPS% -g %GOP% -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -video_track_timescale 90000 -an"
@@ -44,8 +52,12 @@ call "%MOD%\run_jobs.bat" "%JD%" %WORKERS% "Segments"
 if errorlevel 1 (endlocal & exit /b 1)
 
 rem ---- join ---------------------------------------------------------------------------------
+rem sound needed? (background music, or clips with their own sound)
+set "NEED_AUDIO="
+if defined AUDIO_FILE set "NEED_AUDIO=1"
+if exist "%WORK_DIR%\clipaudio.txt" for %%F in ("%WORK_DIR%\clipaudio.txt") do if %%~zF GTR 0 set "NEED_AUDIO=1"
 set "VIDEO=%OUTPUT_FILE%"
-if defined AUDIO_FILE set "VIDEO=%OUTPUT_FILE:~0,-4%.video.mp4"
+if defined NEED_AUDIO set "VIDEO=%OUTPUT_FILE:~0,-4%.video.mp4"
 call "%LIB%" :log INFO "Joining segments..."
 "%FFMPEG%" -hide_banner -loglevel error -nostdin -y -f concat -safe 0 -i "%LIST%" -c copy -movflags +faststart "%VIDEO%" 2>"%WORK_DIR%\concat.log"
 if errorlevel 1 (
@@ -64,7 +76,7 @@ if defined GOT (
 )
 
 rem ---- audio hook --------------------------------------------------------------------------
-call "%MOD%\audio.bat" "%VIDEO%" %EXPECT%
+if defined NEED_AUDIO call "%MOD%\audio.bat" "%VIDEO%" %EXPECT%
 if errorlevel 1 (endlocal & exit /b 1)
 if "%KEEP_WORK%"=="0" rmdir /s /q "%SD%"
 endlocal
@@ -92,18 +104,41 @@ if "%FADE_IN_OUT%"=="1" if %i%==%N% (
   set /a fs=CNT-fn
   if defined EXTRA (set "EXTRA=!EXTRA!,fade=t=out:s=!fs!:n=!fn!") else (set "EXTRA=fade=t=out:s=!fs!:n=!fn!")
 )
-call :chain %i% !A! !CNT! "0:v" m
+call :anychain %i% !A! !CNT! "0:v" m
+set "SEEKA=!VSEEK!" & set "SEEKB="
 set "G=!CHAIN!"
 if defined EXTRA (set "G=!G!;[m]!EXTRA![v]") else (set "G=!G!;[m]null[v]")
 call :segment body %i% "!CV%i%!" "" !CNT!
 if %i%==%N% exit /b 0
 set /a TF=IT_TF%i%, AS=IT_FR%i%-TF
-call :chain %i% !AS! !TF! "0:v" a
+rem hard cut: nothing to mix
+if !TF! LSS 1 exit /b 0
+call :anychain %i% !AS! !TF! "0:v" a
+set "SEEKA=!VSEEK!"
 set "G=!CHAIN!"
-call :chain %nx% 0 !TF! "1:v" b
+call :anychain %nx% 0 !TF! "1:v" b
+set "SEEKB=!VSEEK!"
 set /a ms=TF*1000/FPS, sec=ms/1000, rem3=1000+ms%%1000
 set "G=!G!;!CHAIN!;[a][b]xfade=transition=!IT_TR%i%!:duration=!sec!.!rem3:~1!:offset=0[v]"
 call :segment trans %i% "!CV%i%!" "!CV%nx%!" !TF!
+exit /b 0
+
+rem :anychain ITEM START COUNT INPUT OUTLABEL -> CHAIN, VSEEK (input seek; clips only)
+:anychain
+set "VSEEK="
+if "!IT_TYPE%1!"=="video" (call :vchain %1 %2 %3 %4 %5) else (call :chain %1 %2 %3 %4 %5)
+exit /b 0
+
+rem :vchain ITEM START COUNT INPUT OUTLABEL -> CHAIN, VSEEK
+rem   video clip -> COUNT frames from clip frame START (after its inpoint), letterboxed
+:vchain
+set /a it=%1, st=%2, cnt=%3
+set /a sms=IT_FX%it% + st*1000/FPS
+set /a ssec=sms/1000, sr=1000+sms%%1000
+set "VSEEK=!ssec!.!sr:~1!"
+set "HDRF="
+if defined TONEMAP if "!IT_FY%it%!"=="1" set "HDRF=,zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+set "CHAIN=[%~4]setpts=PTS-STARTPTS,fps=%FPS%!HDRF!,scale=iw*sar:ih,setsar=1,scale=%WIDTH%:%HEIGHT%:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p,pad=%WIDTH%:%HEIGHT%:(ow-iw)/2:(oh-ih)/2:color=%BACKGROUND_COLOR%,setsar=1,tpad=stop_mode=clone:stop=!cnt!,trim=end_frame=!cnt!,setpts=PTS-STARTPTS,settb=1/%FPS%[%5]"
 exit /b 0
 
 rem :chain ITEM START COUNT INPUT OUTLABEL -> CHAIN
@@ -143,7 +178,7 @@ set "SZA=%~z3"
 set "SZB="
 if not "%~4"=="" set "SZB=%~z4"
 rem cache key: everything that affects the pixels
-set "KEY=%1?%~nx3?!SZA!?%~nx4?!SZB!?!G!?!ENC!"
+set "KEY=%1?%~nx3?!SZA!?!SEEKA!?%~nx4?!SZB!?!SEEKB!?!G!?!ENC!"
 set "SEG=%SD%\seg_!ID!.mp4"
 set "KF=%SD%\seg_!ID!.key"
 >>"%LIST%" echo file '!SEG:\=/!'
@@ -158,8 +193,13 @@ set "J=%JD%\job_!ID!.bat"
 set "SCRIPT=%JD%\job_!ID!.filter.txt"
 >"!SCRIPT!" echo(!G!
 >"%JD%\job_!ID!.key" echo(!KEY!
-set "INPUTS=-i "%~3""
-if not "%~4"=="" set "INPUTS=!INPUTS! -i "%~4""
+set "INPUTS="
+if defined SEEKA set "INPUTS=-ss !SEEKA! "
+set "INPUTS=!INPUTS!-i "%~3""
+if "%~4"=="" goto seg_inputs_done
+if defined SEEKB set "INPUTS=!INPUTS! -ss !SEEKB!"
+set "INPUTS=!INPUTS! -i "%~4""
+:seg_inputs_done
 set "PART=%SD%\seg_!ID!.part.mp4"
 set L1="%FFMPEG%" -hide_banner -loglevel error -nostdin -y !INPUTS! %FC_OPT% "!SCRIPT!" -map "[v]" -frames:v %5 !ENC! "!PART!" 2^>"%JD%\job_!ID!.log"
 set L2=if not exist "!PART!" (echo failed^>"%JD%\job_!ID!.err" ^& exit /b 1)

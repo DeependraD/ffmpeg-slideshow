@@ -1,7 +1,7 @@
 @echo off
 rem ===========================================================================
 rem slideshow.bat - photo folder -> MP4 slideshow with description cards,
-rem smooth pan/zoom and random transitions.  (Windows cmd; ffmpeg + ImageMagick 7)
+rem smooth pan/zoom, random transitions and video clips with their own sound.  (Windows cmd; ffmpeg + ImageMagick 7)
 rem
 rem   slideshow.bat                                     asks for everything
 rem   slideshow.bat --input "D:\Photos\Pokhara"
@@ -21,13 +21,14 @@ rem
 rem Steps (each a module in modules\):
 rem   1 check_tools    ffmpeg/ImageMagick 7 present? filters, encoder, transitions, fonts
 rem   2 make_cards     *_description.txt -> card PNGs in _cards\
-rem   3 make_list      image list: automatic, or the one you made (cards optional in it)
-rem   4 check_data     entries exist/readable, sizes, EXIF orientation, dates, duplicates
+rem   3 make_list      list of photos + clips: automatic, or the one you made (cards optional)
+rem   4 check_data     entries exist/readable, sizes, EXIF orientation, dates, duplicates;
+rem                    clips: size, rotation, fps, length, sound, HDR (ffprobe)
 rem   5 timeline       frame plan, seeded random motion + transitions
 rem   6 report         variation report (sizes, dates, gaps, events)
 rem   7 prepare_canvas cached letterboxed, auto-oriented canvases (originals untouched)
-rem   8 encode         parallel segment rendering, lossless join, frame-count check
-rem   9 audio          soundtrack hook (placeholder)
+rem   8 encode         parallel segment rendering (clips letterboxed), lossless join, frame check
+rem   9 audio          clip sound placed on the timeline (+ optional ducked music), mux
 rem ===========================================================================
 setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul

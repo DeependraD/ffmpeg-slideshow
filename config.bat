@@ -16,6 +16,8 @@ rem   cache + logs + report; empty = INPUT_DIR\.slideshow_work
 set "CARD_DIR="
 rem   where description cards are written; empty = INPUT_DIR\_cards
 set "IMAGE_EXTS=jpg jpeg png tif tiff webp heic bmp"
+set "VIDEO_EXTS=mp4 mov m4v mkv avi 3gp mts webm"
+rem   video clips (with their own sound) can sit anywhere in the list, like photos
 
 rem ---- Image list ---------------------------------------------------------------
 set "LIST_MODE=ask"
@@ -26,6 +28,8 @@ set "LIST_FILE=im_filelist.txt"
 rem   name of the list (inside the photo folder unless a full path)
 set "LIST_SORT=name"
 rem   auto mode order: name (file name, like your R script) or date (capture time)
+rem   Video clips are listed like photos. With LIST_SORT=name the order is purely
+rem   alphabetical, so name clips so that they sort right after the photo they follow.
 rem   Cards: in auto mode they are inserted for you. In manual mode you may leave
 rem   them out (each card is then inserted right before its photo) or list them
 rem   yourself (then your placement is used exactly as written).
@@ -89,6 +93,8 @@ set "CARD_TRANSITIONS=fadeblack fade dissolve"
 set "ACCENT_TRANSITIONS=pixelize radial zoomin circleopen squeezeh hlslice"
 set "ACCENT_PERCENT=30"
 rem   0 = never use accents; 100 = every card edge gets one
+set "CLIP_TRANSITIONS=fade fadeblack"
+rem   into / out of a video clip; add the word "cut" for hard cuts (cut alone = always cut)
 set "RANDOM_SEED=2024"
 rem   same seed = same choices on every run (so cached segments are reused)
 
@@ -100,11 +106,11 @@ rem   1 = leave out missing/corrupt files instead of stopping
 rem ---- Quality ----------------------------------------------------------------------
 set "QUALITY=medium"
 rem   very_high | high | medium | alright   (also asked before encoding, or --quality NAME)
-rem               CRF  x264 preset  oversample  canvas JPEG   relative time / size
-rem   very_high   14   veryslow     4           98            ~4x / ~2.5x
-rem   high        16   slower       4           96            ~2.5x / ~1.6x
+rem               CRF  x264 preset  oversample  canvas JPEG   (rough time / size vs medium)
+rem   very_high   14   veryslow     4           98            ~3x / ~2x
+rem   high        16   slower       4           96            ~2x / ~1.4x
 rem   medium      18   slow         3           94            1x / 1x   (previous default)
-rem   alright     22   medium       2           90            ~0.4x / ~0.5x
+rem   alright     22   medium       2           90            ~0.5x / ~0.6x
 rem Set any of these to override the preset value:
 set "CRF="
 set "PRESET="
@@ -117,8 +123,27 @@ set "TUNE="
 set "PIX_FMT=yuv420p"
 set "EXTRA_FFMPEG_ARGS="
 
-rem ---- Audio (hook only for now; see modules\audio.bat) -----------------------
+rem ---- Video clips --------------------------------------------------------------
+set "CLIP_MAX_SECONDS=0"
+rem   0 = play each clip in full; e.g. 20 = at most the first 20 s of every clip.
+rem   Per clip in a manual list: put  inpoint 5.5  and/or  outpoint 30  lines
+rem   right after the clip's line (ffmpeg concat syntax).
+set "CLIP_AUDIO=1"
+rem   1 = keep the clips' own sound; 0 = mute them
+set "CLIP_VOLUME=1.0"
+set "CLIP_HDR=tonemap"
+rem   HDR phone clips (HLG/PQ): tonemap = convert to normal (SDR) colours; off = leave as is
+
+rem ---- Audio --------------------------------------------------------------------------
+rem The clips' sound is placed at the right times on one track; images and cards are
+rem silent. Optional background music (AUDIO_FILE) is looped under everything and
+rem turned down to MUSIC_DUCK while a clip with sound plays.
 set "AUDIO_FILE="
+set "MUSIC_VOLUME=1.0"
+set "MUSIC_DUCK=0.2"
+rem   music level during clips (0 = silent, 1 = no ducking)
+set "MUSIC_FADE_OUT=3"
+set "AUDIO_BITRATE=192k"
 
 rem ---- Execution ------------------------------------------------------------------
 set "WORKERS=0"
@@ -127,3 +152,4 @@ set "KEEP_WORK=1"
 set "FFMPEG="
 set "MAGICK="
 rem   empty = found on PATH; or full path to ffmpeg.exe / magick.exe (ImageMagick 7)
+rem   ffprobe.exe must sit next to ffmpeg.exe (it does in the usual builds)

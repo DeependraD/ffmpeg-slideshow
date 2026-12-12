@@ -34,7 +34,12 @@ endlocal
 exit /b 0
 
 :one
+rem cards are already frame-sized; video clips are scaled/padded while encoding
 if "%~2"=="card" (
+  >>"%MAP%" echo(%~1?%~3
+  exit /b 0
+)
+if "%~2"=="video" (
   >>"%MAP%" echo(%~1?%~3
   exit /b 0
 )

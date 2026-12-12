@@ -7,6 +7,7 @@ This turns a folder of dated photos into an MP4 slideshow. It runs from the Wind
 - Output is **1080p by default**. Photos are **letterboxed and centred, never cropped**, and EXIF rotation is respected without modifying your originals.
 - **Smooth pan/zoom** (eased Ken Burns) runs on an oversampled canvas, so there is no pixel shake.
 - **Calm transitions most of the time.** Abrupt "accent" transitions (pixelize/mosaic, radial swivel, slices...) appear only next to a card, and only some of the time.
+- **Video clips with their own sound** can sit anywhere between the photos, at any resolution, frame rate or orientation.
 - **Four quality presets**: very high, high, medium (default), alright.
 - **Data checks** and a **variation report** run before the long render.
 
@@ -90,6 +91,24 @@ _cards/IMG_20231020_180000_card.png
 IMG_20231020_180000.jpg
 ```
 
+### Video clips
+
+Put clips (`VIDEO_EXTS`: mp4 mov m4v mkv avi 3gp mts webm) in the photo folder and treat them like photos.
+
+- **Order.** In automatic mode with `LIST_SORT=name` the list is purely alphabetical, photos and clips mixed. A clip's name doesn't need to contain the photo it follows: just name it so it sorts right after that photo (e.g. `IMG_20241011_084951.jpg`, then `IMG_20241011_183316_v1.mp4`, `IMG_20241011_183316_v2.mp4`). With `LIST_SORT=date`, a clip's date comes from its name, else its creation time (UTC, so it can be off by your time-zone offset). In a manual list, just put the clip lines where you want them.
+- **Picture.** Each clip is shown upright (phone rotation respected), letterboxed and centred in the 1920x1080 frame (never cropped), converted to `FPS`, and HDR phone clips are tone-mapped to normal colours (`CLIP_HDR`, needs an ffmpeg with `zscale`, which the gyan.dev and BtbN builds have). No pan/zoom on clips.
+- **Length.** Clips play in full. `CLIP_MAX_SECONDS=20` caps every clip. To play only part of one clip, add ffmpeg concat lines right after it in a manual list:
+
+  ```text
+  IMG_20241011_183316_v1.mp4
+  inpoint 3.5
+  outpoint 21
+  ```
+- **Transitions.** Into and out of a clip: `CLIP_TRANSITIONS` (default `fade fadeblack`). Add the word `cut` to allow hard cuts, or use `cut` alone. A clip shorter than two transitions always gets hard cuts.
+- **Sound.** Each clip's own sound plays exactly while it is on screen, fading in and out with its transitions. Photos and cards are silent. `CLIP_AUDIO=0` mutes all clips, `CLIP_VOLUME` sets their level.
+- **Checks and report.** The check step flags unreadable clips, clips without sound, HDR, rotated or very short clips, and frame-rate conversions. The report lists every clip with its size, fps, length, the time actually shown, and sound.
+- Description cards belong to photos; a clip has no card of its own.
+
 ### Transitions
 
 - **Photo to photo**: always a calm transition from `TRANSITIONS` (fade, dissolve, fade through grey, blur, smooth slides).
@@ -157,7 +176,7 @@ modules\report.bat         variation report -> report.md
 modules\prepare_canvas.bat cached letterboxed, auto-oriented canvases
 modules\encode.bat         segment rendering, join, frame-count check
 modules\run_jobs.bat       runs jobs in parallel cmd windows
-modules\audio.bat          soundtrack hook (placeholder)
+modules\audio.bat          sound track: clip sound + optional ducked music, mux
 ```
 
 Everything the run produces goes to `<photo folder>\.slideshow_work\`: `slideshow.log`, `report.md`, `issues.txt`, `items.txt`, `timeline.txt`, the canvas and segment caches, and each job's `.bat` and `.log`, so you can re-run any single step by hand.
@@ -170,14 +189,24 @@ Motion is computed from the frame number on a canvas 2-4x the output size (set b
 
 Segments are cached. Re-running after editing one card or swapping a photo re-renders only the segments that changed. Random choices are seeded from `RANDOM_SEED` plus each file's size, so they stay the same across runs.
 
+The canvases are only built for photos. Clips are read straight from the source file at each segment's start and get the same encoder settings, so the join stays lossless.
+
 Output is H.264 High, yuv420p, BT.709, CRF from the quality preset, `+faststart`: it plays on TVs, phones and browsers.
 
 ## Audio
 
-This is a hook only for now. `modules\audio.bat` runs after the silent video is joined. With `AUDIO_FILE` empty it does nothing. With a file set, it does a simple placeholder mux: the track loops if short, stops at the video's end, fades out over 3 s, AAC 192k.
+`modules\audio.bat` runs after the silent video is joined, when any clip has sound or `AUDIO_FILE` is set. Otherwise the video stays silent.
+
+- Each clip's sound is cut sample-exactly to the frames the clip is on screen (48 kHz; 1600 samples per frame at 30 fps), so it stays in sync, and faded over its transitions.
+- The pieces are laid on a timeline with silence between them and mixed, so two clips in a row crossfade.
+- **Background music** (`AUDIO_FILE`): looped under the whole video at `MUSIC_VOLUME`, turned down to `MUSIC_DUCK` (default 0.2) while a clip with sound plays, with 0.5 s ramps, and faded out over `MUSIC_FADE_OUT` seconds at the end.
+- The result is AAC (`AUDIO_BITRATE`, default 192k), 48 kHz stereo; the video stream is copied, not re-encoded.
+- Work files (each clip's WAV, the track lists, the mix graph) are in `.slideshow_work\audio\`.
 
 ## Notes and limits
 
+- ffprobe.exe must sit next to ffmpeg.exe (it does in the usual Windows builds).
+- `FPS` should divide 48000 (24, 25, 30, 50, 60 all do), or clip sound can drift by a few milliseconds.
 - Paths containing `!` aren't supported, because cmd uses `!` for variables.
 - Dates come from the file name, then EXIF. Batch can't read file times reliably across Windows locales, so photos with neither are flagged in the report and keep their list position.
 - Only the photo folder itself is scanned for description files (not sub-folders). The list file can point anywhere.

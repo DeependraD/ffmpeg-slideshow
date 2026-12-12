@@ -2,7 +2,7 @@
 rem ===========================================================================
 rem check_tools.bat - find ffmpeg / ImageMagick, verify filters, encoder,
 rem transitions and fonts. Exports: FFMPEG FFPROBE IM_CONV IM_ID FC_OPT
-rem TITLE_FONT DATE_FONT BODY_FONT WORKERS
+rem TITLE_FONT DATE_FONT BODY_FONT WORKERS FC_WORKS HAS_ZSCALE
 rem ===========================================================================
 setlocal EnableDelayedExpansion
 call "%LIB%" :log STEP "==== 1. Tools ===="
@@ -12,6 +12,7 @@ if not defined FFMPEG for /f "delims=" %%p in ('where ffmpeg.exe 2^>nul') do if 
 if not defined FFMPEG (call "%LIB%" :log ERROR "ffmpeg.exe not found. Add it to PATH or set FFMPEG in your config." & exit /b 1)
 if not exist "%FFMPEG%" (call "%LIB%" :log ERROR "FFMPEG=%FFMPEG% does not exist." & exit /b 1)
 for %%Q in ("%FFMPEG%") do set "FFPROBE=%%~dpQffprobe.exe"
+if not exist "%FFPROBE%" (call "%LIB%" :log ERROR "ffprobe.exe not found next to ffmpeg.exe (%FFPROBE%). It is needed for video clips and the final frame check." & exit /b 1)
 set "TMPD=%WORK_DIR%\tmp"
 if not exist "%TMPD%" mkdir "%TMPD%"
 "%FFMPEG%" -hide_banner -version >"%TMPD%\ffver.txt" 2>nul
@@ -28,7 +29,7 @@ if !MAJN! GTR 0 if !MAJN! LSS 7 set "FC_OPT=-filter_complex_script"
 rem (lists are parsed with for /f instead of findstr regexes, which some cmd clones lack)
 "%FFMPEG%" -hide_banner -filters >"%TMPD%\filters.txt" 2>nul
 set "BAD="
-for %%f in (zoompan xfade fade scale) do (
+for %%f in (zoompan xfade fade scale pad fps trim tpad setpts settb anullsrc aresample aformat atrim apad afade amix volume) do (
   call "%LIB%" :infile "%TMPD%\filters.txt" 2 %%f
   if errorlevel 1 set "BAD=!BAD! %%f"
 )
@@ -36,6 +37,13 @@ if defined BAD (call "%LIB%" :log ERROR "Your ffmpeg lacks filter(s):!BAD!. Use 
 "%FFMPEG%" -hide_banner -encoders >"%TMPD%\encoders.txt" 2>nul
 call "%LIB%" :infile "%TMPD%\encoders.txt" 2 %VIDEO_CODEC%
 if errorlevel 1 (call "%LIB%" :log ERROR "ffmpeg has no encoder '%VIDEO_CODEC%'." & exit /b 1)
+call "%LIB%" :infile "%TMPD%\encoders.txt" 2 aac
+if errorlevel 1 (call "%LIB%" :log ERROR "ffmpeg has no 'aac' audio encoder." & exit /b 1)
+rem zscale (libzimg) tone-maps HDR phone clips; optional
+set "HAS_ZSCALE="
+call "%LIB%" :infile "%TMPD%\filters.txt" 2 zscale
+if not errorlevel 1 set "HAS_ZSCALE=1"
+if not defined HAS_ZSCALE if /i "%CLIP_HDR%"=="tonemap" call "%LIB%" :log WARN "This ffmpeg has no zscale filter: HDR clips (if any) can't be tone-mapped."
 "%FFMPEG%" -hide_banner -h filter=xfade >"%TMPD%\xfade.txt" 2>nul
 set "XL= "
 for /f "usebackq tokens=1,2" %%a in ("%TMPD%\xfade.txt") do (
@@ -49,6 +57,7 @@ for %%t in (%TRANSITIONS% %CARD_TRANSITIONS% %ACCENT_TRANSITIONS%) do (
   call "%LIB%" :inlist XL %%t
   if errorlevel 1 set "BAD=!BAD! %%t"
 )
+for %%t in (%CLIP_TRANSITIONS%) do call :check_trans %%t
 if defined BAD (call "%LIB%" :log ERROR "Unknown transition(s) for this ffmpeg:!BAD!. See: ffmpeg -h filter=xfade" & exit /b 1)
 
 rem ---- ImageMagick 7 (magick.exe) -------------------------------------------------
@@ -93,7 +102,14 @@ if not defined FC_WORKS call "%LIB%" :log WARN "fc.exe does not compare files he
 if "%WORKERS%"=="0" set /a WORKERS=NUMBER_OF_PROCESSORS/2
 if !WORKERS! LSS 1 set WORKERS=1
 
-endlocal & set "FFMPEG=%FFMPEG%" & set "FFPROBE=%FFPROBE%" & set IM_CONV=%IM_CONV% & set IM_ID=%IM_ID% & set "FC_OPT=%FC_OPT%" & set "TITLE_FONT=%TITLE_FONT%" & set "DATE_FONT=%DATE_FONT%" & set "BODY_FONT=%BODY_FONT%" & set "WORKERS=%WORKERS%" & set "FC_WORKS=%FC_WORKS%"
+endlocal & set "FFMPEG=%FFMPEG%" & set "FFPROBE=%FFPROBE%" & set IM_CONV=%IM_CONV% & set IM_ID=%IM_ID% & set "FC_OPT=%FC_OPT%" & set "TITLE_FONT=%TITLE_FONT%" & set "DATE_FONT=%DATE_FONT%" & set "BODY_FONT=%BODY_FONT%" & set "WORKERS=%WORKERS%" & set "FC_WORKS=%FC_WORKS%" & set "HAS_ZSCALE=%HAS_ZSCALE%"
+exit /b 0
+
+rem :check_trans NAME - add NAME to BAD unless this ffmpeg's xfade knows it
+:check_trans
+if /i "%1"=="cut" exit /b 0
+call "%LIB%" :inlist XL %1
+if errorlevel 1 set "BAD=!BAD! %1"
 exit /b 0
 
 rem :font VAR "preferences"  - keep a configured font if it exists, else first installed preference
