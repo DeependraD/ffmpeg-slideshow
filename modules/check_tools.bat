@@ -2,7 +2,7 @@
 rem ===========================================================================
 rem check_tools.bat - find ffmpeg / ImageMagick, verify filters, encoder,
 rem transitions and fonts. Exports: FFMPEG FFPROBE IM_CONV IM_ID FC_OPT
-rem TITLE_FONT DATE_FONT BODY_FONT WORKERS FC_WORKS HAS_ZSCALE
+rem FF_MAJOR TITLE_FONT DATE_FONT BODY_FONT WORKERS FC_WORKS HAS_ZSCALE
 rem ===========================================================================
 setlocal EnableDelayedExpansion
 call "%LIB%" :log STEP "==== 1. Tools ===="
@@ -20,11 +20,34 @@ call "%LIB%" :firstline "%TMPD%\ffver.txt" VL
 set "VER="
 for /f "tokens=3" %%v in ("%VL%") do set "VER=%%v"
 call "%LIB%" :log INFO "ffmpeg version !VER!"
-rem ffmpeg 7+ reads option values from a file with "-/filter_complex FILE"; older builds use -filter_complex_script.
-set "FC_OPT=-/filter_complex"
-for /f "tokens=1 delims=.-" %%m in ("!VER!") do set "MAJ=%%m"
-set /a MAJN=MAJ 2>nul
-if !MAJN! GTR 0 if !MAJN! LSS 7 set "FC_OPT=-filter_complex_script"
+rem How to read a filter graph from a file (graphs are too long for the command line):
+rem   ffmpeg 7+    : -/filter_complex FILE   (-filter_complex_script is deprecated there)
+rem   ffmpeg 4-6   : -filter_complex_script FILE   (-/filter_complex is "unrecognized")
+rem Version strings differ per build: "7.1-full_build-www.gyan.dev", "n5.1.6-16-g...",
+rem "5.1.6-0+deb12u1", or "N-118000-g..." (git builds, no number). So the major number
+rem only picks which option to try first; a tiny test run decides.
+set "VNUM=!VER!"
+if /i "!VNUM:~0,1!"=="n" set "VNUM=!VNUM:~1!"
+set "MAJN=0"
+set "MAJ="
+for /f "tokens=1 delims=.-+_ " %%m in ("!VNUM!") do set "MAJ=%%m"
+set "MAJCHK=!MAJ!"
+for /l %%d in (0,1,9) do if defined MAJCHK set "MAJCHK=!MAJCHK:%%d=!"
+if defined MAJ if not defined MAJCHK set /a MAJN=MAJ 2>nul
+set "FC_TRY=-/filter_complex -filter_complex_script"
+if !MAJN! GTR 0 if !MAJN! LSS 7 set "FC_TRY=-filter_complex_script -/filter_complex"
+>"%TMPD%\fcprobe.txt" echo [0:v]null[v]
+set "FC_OPT="
+for %%o in (!FC_TRY!) do if not defined FC_OPT (
+  "%FFMPEG%" -hide_banner -loglevel error -nostdin -f lavfi -i color=c=black:s=16x16:r=1:d=1 %%o "%TMPD%\fcprobe.txt" -map "[v]" -frames:v 1 -f null - >"%TMPD%\fcprobe.log" 2>&1
+  if not errorlevel 1 set "FC_OPT=%%o"
+)
+if not defined FC_OPT (
+  call "%LIB%" :log ERROR "This ffmpeg (!VER!) accepts neither -/filter_complex nor -filter_complex_script. Use a build of version 5 or newer."
+  type "%TMPD%\fcprobe.log"
+  exit /b 1
+)
+call "%LIB%" :log INFO "Filter graphs are passed with !FC_OPT!"
 
 rem (lists are parsed with for /f instead of findstr regexes, which some cmd clones lack)
 "%FFMPEG%" -hide_banner -filters >"%TMPD%\filters.txt" 2>nul
@@ -102,7 +125,7 @@ if not defined FC_WORKS call "%LIB%" :log WARN "fc.exe does not compare files he
 if "%WORKERS%"=="0" set /a WORKERS=NUMBER_OF_PROCESSORS/2
 if !WORKERS! LSS 1 set WORKERS=1
 
-endlocal & set "FFMPEG=%FFMPEG%" & set "FFPROBE=%FFPROBE%" & set IM_CONV=%IM_CONV% & set IM_ID=%IM_ID% & set "FC_OPT=%FC_OPT%" & set "TITLE_FONT=%TITLE_FONT%" & set "DATE_FONT=%DATE_FONT%" & set "BODY_FONT=%BODY_FONT%" & set "WORKERS=%WORKERS%" & set "FC_WORKS=%FC_WORKS%" & set "HAS_ZSCALE=%HAS_ZSCALE%"
+endlocal & set "FFMPEG=%FFMPEG%" & set "FFPROBE=%FFPROBE%" & set IM_CONV=%IM_CONV% & set IM_ID=%IM_ID% & set "FC_OPT=%FC_OPT%" & set "TITLE_FONT=%TITLE_FONT%" & set "DATE_FONT=%DATE_FONT%" & set "BODY_FONT=%BODY_FONT%" & set "WORKERS=%WORKERS%" & set "FC_WORKS=%FC_WORKS%" & set "HAS_ZSCALE=%HAS_ZSCALE%" & set "FF_MAJOR=%MAJN%"
 exit /b 0
 
 rem :check_trans NAME - add NAME to BAD unless this ffmpeg's xfade knows it

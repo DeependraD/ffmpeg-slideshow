@@ -206,6 +206,7 @@ Output is H.264 High, yuv420p, BT.709, CRF from the quality preset, `+faststart`
 ## Notes and limits
 
 - ffprobe.exe must sit next to ffmpeg.exe (it does in the usual Windows builds).
+- Works with ffmpeg 5, 6, 7 and newer. Long filter graphs are passed from a file, and the option for that changed in ffmpeg 7 (`-filter_complex_script` before, `-/filter_complex` from 7 on). The tool check reads the version (including BtbN-style `n5.1.6-...` strings) and does a tiny test run to pick the one your ffmpeg accepts; the log says which ("Filter graphs are passed with ...").
 - `FPS` should divide 48000 (24, 25, 30, 50, 60 all do), or clip sound can drift by a few milliseconds.
 - Paths containing `!` aren't supported, because cmd uses `!` for variables.
 - Dates come from the file name, then EXIF. Batch can't read file times reliably across Windows locales, so photos with neither are flagged in the report and keep their list position.
